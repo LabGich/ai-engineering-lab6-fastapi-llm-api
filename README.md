@@ -114,6 +114,14 @@ ai-engineering-lab6-fastapi-llm-api/
 │
 └── README.md
 ```
+This is deliberately more structured than a single-file demonstration.
+
+We're separating:
+- HTTP logic
+- Application logic
+- Provider integration
+- Configuration
+- Data contracts
 
 ## Dependencies
 
