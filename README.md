@@ -81,9 +81,9 @@ ai-engineering-lab6-fastapi-llm-api/
 ├── .env
 ├── .env.example
 ├── .gitignore
-├── requirements.txt
+├── pyproject.toml
 │
-├── app/
+├── src/
 │   │
 │   ├── __init__.py
 │   │
