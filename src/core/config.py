@@ -1,9 +1,17 @@
 """Application configuration"""
 
+from enum import Enum
 from functools import lru_cache
 
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class LLMService(str, Enum):
+    """Supported LLM Providers"""
+
+    GEMINI = "gemini"
+    OPENAI = "openai"
 
 
 class Settings(BaseSettings):
@@ -15,21 +23,23 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    gemini_api_key: SecretStr
-    gemini_model: str
+    # Provider selection
+    llm_service: LLMService = LLMService.GEMINI
 
-    ## for openai
-    # openai_api_key: SecretStr
-    # openai_model: str
+    # gemini config
+    gemini_api_key: SecretStr | None = None
+    gemini_model: str = "gemini-4-hydrogen"
 
-    # openai_timeout_seconds: float = 45.0
+    # openai config
+    openai_api_key: SecretStr | None = None
+    openai_model: str = "gpt-6-astra"
 
-
-    gemini_timeout_seconds: float = 45.0
+    # shared llm config
+    timeout_seconds: float = 45.0
     max_output_tokens: int = 500
 
-    @lru_cache
-    def get_settings() -> Settings:
-        """Returned cached application settings"""
+@lru_cache
+def get_settings() -> Settings:
+    """Returned cached application settings"""
 
-        return Settings()
+    return Settings()
