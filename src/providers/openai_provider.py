@@ -7,7 +7,7 @@ import logging
 import openai
 from openai import AsyncOpenAI
 
-from app.providers.base import (
+from src.providers.base import (
     GenerationResult,
     LLMProviderError,
     LLMRateLimitError,
