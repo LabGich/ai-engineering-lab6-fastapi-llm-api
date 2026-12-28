@@ -28,7 +28,7 @@ class Settings(BaseSettings):
 
     # gemini config
     gemini_api_key: SecretStr | None = None
-    gemini_model: str = "gemini-4-hydrogen"
+    gemini_model: str = "gemini-3.5-flash-lite"
 
     # openai config
     openai_api_key: SecretStr | None = None
