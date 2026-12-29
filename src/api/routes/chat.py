@@ -2,6 +2,7 @@
 
 import json
 import logging
+from collections.abc import AsyncIterator
 
 from fastapi import (
     APIRouter,
@@ -12,6 +13,7 @@ from fastapi import (
 )
 from fastapi.responses import StreamingResponse
 
+from src.core.config import Settings
 from src.providers.base import (
     LLMProviderError,
     LLMRateLimitError,
@@ -39,6 +41,60 @@ def get_chat_service(request: Request) -> ChatService:
     return request.app.state.chat_service
 
 
+def get_settings(request: Request) -> Settings:
+    """Retrieve application settings"""
+
+    return request.app.state.settings
+
+
+def resolve_max_output_tokens(payload: ChatRequest, settings: Settings) -> int:
+    """Resolve and validate the requested output token limit"""
+
+    max_output_tokens = (
+        payload.max_output_tokens
+        if payload.max_output_tokens is not None
+        else settings.max_output_tokens
+    )
+
+    if max_output_tokens > settings.max_output_tokens:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=("Requested max_output_tokens exceeds the configured server limit."),
+        )
+
+    return max_output_tokens
+
+
+def create_sse_event(event: str, data: dict) -> str:
+    """Format a Server-Sent Event"""
+
+    return (
+        f"event: {event}\n"
+        f"data: {json.dumps(data, ensure_ascii=False)}\n\n"
+    )
+
+
+def handle_provider_error(exc: Exception) -> tuple[str, str]:
+    """Convert provider exceptions into safe SSE error details"""
+
+    if isinstance(exc, LLMRateLimitError):
+        return (
+            "rate limited",
+            "AI Service is temporarily rate-limiting requests"
+        )
+
+    if isinstance(exc, LLMUnavailableError):
+        return (
+            "unavailable",
+            "AI Service is temporarily unavailable"
+        )
+
+    return (
+        "provider_error",
+        "AI response could not be completed"
+    )
+
+
 @router.post(
     "",
     response_model=ChatResponse,
@@ -46,17 +102,14 @@ def get_chat_service(request: Request) -> ChatService:
 )
 async def create_chat(
     payload: ChatRequest,
-    request: Request,
     service: ChatService = Depends(get_chat_service),
+    settings: Settings = Depends(get_settings)
 ) -> ChatResponse:
     """Generate a complete response from the configured LLM."""
 
-    settings = request.app.state.settings
-
-    max_output_tokens = (
-        payload.max_output_tokens
-        if payload.max_output_tokens is not None
-        else settings.max_output_tokens
+    max_output_tokens = resolve_max_output_tokens(
+        payload,
+        settings
     )
 
     try:
@@ -103,53 +156,51 @@ async def create_chat(
 )
 async def stream_chat(
     payload: ChatRequest,
-    request: Request,
     service: ChatService = Depends(get_chat_service),
+    settings: Settings = Depends(get_settings)
 ) -> StreamingResponse:
     """Stream generated text using Server-Sent Events."""
 
-    settings = request.app.state.settings
-
-    max_output_tokens = (
-        payload.max_output_tokens
-        if payload.max_output_tokens is not None
-        else settings.max_output_tokens
+    max_output_tokens = resolve_max_output_tokens(
+        payload,
+        settings
     )
 
-    async def event_stream():
+    async def event_stream() -> AsyncIterator[str]:
         try:
             async for chunk in service.stream(
                 message=payload.message,
                 max_output_tokens=max_output_tokens,
             ):
-                yield (
-                    "event: token\n"
-                    f"data: {json.dumps({'delta': chunk})}\n\n"
+                yield create_sse_event(
+                    "token",
+                    {"delta": chunk}
                 )
 
-            yield (
-                "event: done\n"
-                f"data: {json.dumps({'completed': True})}\n\n"
+            yield create_sse_event(
+                "done",
+                {"completed": True}
             )
 
-        except LLMRateLimitError:
-            yield (
-                "event: error\n"
-                f"data: {json.dumps({'code': 'rate_limited', 'message': 'AI service is temporarily rate-limiting requests.'})}\n\n"
-            )
+        except (
+            LLMRateLimitError,
+            LLMUnavailableError,
+            LLMProviderError
+        ) as exc:
 
-        except LLMUnavailableError:
-            yield (
-                "event: error\n"
-                f"data: {json.dumps({'code': 'unavailable', 'message': 'AI service is temporarily unavailable.'})}\n\n"
-            )
+            if isinstance(exc, LLMProviderError) and not isinstance(
+                exc, (LLMRateLimitError, LLMUnavailableError)
+            ):
+                logger.exception("AI streaming request failed")
 
-        except LLMProviderError:
-            logger.exception("AI streaming request failed.")
+            code, message = handle_provider_error(exc)
 
-            yield (
-                "event: error\n"
-                f"data: {json.dumps({'code': 'provider_error', 'message': 'AI response could not be completed.'})}\n\n"
+            yield create_sse_event(
+                "error",
+                {
+                    "code": code,
+                    "message": message
+                },
             )
 
     return StreamingResponse(
@@ -158,5 +209,6 @@ async def stream_chat(
         headers={
             "Cache-Control": "no-cache",
             "X-Accel-Buffering": "no",
+            "X-Content-Type-Options": "nosniff",
         },
     )
