@@ -38,3 +38,8 @@ class ChatService:
             max_output_tokens=max_output_tokens,
         ):
             yield chunk
+
+    async def close(self) -> None:
+        """Release provider resources"""
+
+        await self.provider.close()
