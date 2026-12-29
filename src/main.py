@@ -25,20 +25,13 @@ async def lifespan(app: FastAPI):
 
     logger.info("Application started with LLM Provider: %s", settings.llm_service.value)
 
-    # provider = OpenAIProvider(
-    #     api_key=settings.openai_api_key.get_secret_value(),
-    #     model=settings.openai_model,
-    #     timeout_seconds=settings.openai_timeout_seconds,
-    # )
+    try:
+        yield
 
-    app.state.settings = settings
-    app.state.chat_service = ChatService(
-        provider=provider,
-    )
+    finally:
+        logger.info("Shutting down application.")
 
-    yield
-
-    await provider.close()
+        await app.state.chat_service.close()
 
 
 app = FastAPI(
