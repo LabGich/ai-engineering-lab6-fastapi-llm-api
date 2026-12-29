@@ -106,6 +106,8 @@ ai-engineering-lab6-fastapi-llm-api/
 │   ├── providers/
 │   │   ├── __init__.py
 │   │   ├── base.py
+    |   ├── factory.py
+    |   ├── gemini_provider.py
 │   │   └── openai_provider.py
 │   │
 │   └── services/
